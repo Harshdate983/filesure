@@ -2,9 +2,11 @@
 
 FileSure is a frontend-only company register for **600 fictional Indian companies**. It is built with React, Vite, Tailwind CSS, PapaParse, Fuse.js, Lucide React, and Vitest.
 
-> **Current status: Phase 1 — Data foundation.** The project scaffold, design tokens, CSV loading/validation layer, formatting helpers, loading/error shell, and parser tests are complete. Search, filtering, the final 3D hero, result cards, and the details drawer are intentionally planned for later phases.
+> **Current status: Phase 2 — Search engine.** The data foundation (Phase 1) and the complete, independently tested search engine (Phase 2) are in place. The search engine is a plain JavaScript module; it is **not wired into the React UI yet**. The page still shows the Phase 1 readiness preview. The search bar, filters, final 3D hero, result cards, and details drawer are planned for Phases 3 and 4.
 
-## What works in Phase 1
+## What works so far
+
+**Data foundation (Phase 1)**
 
 - Fetches `public/companies.csv` as a static file — no backend, database, or API keys.
 - Parses and validates all seven columns with PapaParse and plain JavaScript.
@@ -15,7 +17,16 @@ FileSure is a frontend-only company register for **600 fictional Indian companie
 - Respects `prefers-reduced-motion` and uses labelled, keyboard-accessible controls.
 - Self-hosts the Fraunces and Manrope variable fonts, so the app makes no third-party font requests.
 
-A search bar is **not** included yet. Phase 1 does not show fake controls or placeholder companies.
+**Search engine (Phase 2)**
+
+- Normalizes current and previous names, ignoring case, punctuation, and extra spaces; treats `Pvt Ltd` and `Private Limited` as equal and `(India)` as `India`.
+- Searches CINs by exact, prefix, and partial substring match while ignoring spaces, hyphens, and punctuation. Digits are never fuzzy-matched.
+- Ranks results by a clear relevance ladder: exact current name, exact previous name, exact core current name, exact core previous name, current prefix, previous prefix, whole-word token matches, then fuzzy fallback.
+- Uses Fuse.js only to retrieve fuzzy candidates, then reranks them with its own per-word similarity check so common words such as Foods, Trading, or Chemicals cannot produce weak matches on their own.
+- Applies state and status filters with AND logic; status and incorporation date are used only as tie-breakers after relevance.
+- Returns structured results with the full company record, match type, matched field, relevance tier/score, and highlight ranges measured against the original display text.
+
+The search bar and filters are **not** connected to the page yet. The UI still shows the Phase 1 preview; no fake controls or placeholder companies are shown.
 
 ## Quick start
 
@@ -42,10 +53,21 @@ parseCompanies(rawCsvText)            src/lib/csv.js
 { companies, warnings, totalRows }
         │
         ├─ loading / error-with-retry / success state
-        └─ formatting helpers            src/lib/format.js
+        ├─ formatting helpers            src/lib/format.js
+        │       │
+        │       ▼
+        │  Phase 1 shell + three-record preview
+        │
+        └─ createSearchEngine(companies)  src/lib/search.js   (Phase 2, not in UI yet)
+                │  normalizes once + builds the Fuse index once
+                ▼
+        engine.search(query, { state, status })
                 │
                 ▼
-        Phase 1 shell + three-record preview
+        { query, normalizedQuery, mode, total, results, notice }
+                │
+                ▼
+        Phase 3 UI (search bar, filters, cards, highlighting)
 ```
 
 ### Files and responsibilities
@@ -74,17 +96,25 @@ filesure/
 │   └── lib/
 │       ├── constants.js               # expected columns, statuses, CIN pattern
 │       ├── csv.js                     # pure parser + validation
-│       └── format.js                  # pure INR / date / number formatters
+│       ├── format.js                  # pure INR / date / number formatters
+│       ├── normalize.js               # name/CIN normalization + search profiles
+│       ├── highlight.js               # match ranges for original display text
+│       ├── ranking.js                 # tiers, fuzzy word scoring, tie-breakers
+│       └── search.js                  # createSearchEngine + search routing
 ├── tests/
 │   ├── csv.test.js
-│   └── format.test.js
+│   ├── format.test.js
+│   ├── normalize.test.js
+│   ├── highlight.test.js
+│   ├── ranking.test.js
+│   └── search.test.js                 # regressions against the real 600 records
 ├── index.html
 ├── package.json
 ├── vite.config.js                     # React + Tailwind plugins, Vitest config
 └── .oxlintrc.json
 ```
 
-The `src/lib/` modules never import React. They are plain functions, which makes them easy to test and easy to explain: the UI asks the data layer for clean records, and the data layer either returns them, reports rejected rows, or throws a clear import error.
+The `src/lib/` modules never import React. They are plain functions, which makes them easy to test and easy to explain: the UI asks the data layer for clean records, and the data layer either returns them, reports rejected rows, or throws a clear import error. The search engine follows the same rule: it accepts clean company objects and returns plain result objects, with no hooks or components involved.
 
 ## Data contract
 
@@ -130,6 +160,116 @@ The actual CSV produces:
 - **INR:** `Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })` gives Indian grouping such as `₹4,29,00,000`.
 - **Dates:** ISO date strings are formatted in UTC with `en-IN`, for example `23 Oct 1997`. Using UTC avoids a local timezone shifting the day.
 - **Missing values:** formatters return an em dash (`—`) instead of `NaN`, `Invalid Date`, or a blank gap.
+
+## Search engine (Phase 2)
+
+The engine lives in `src/lib/` and has no React dependency. Create it once with clean records, then call `search` as often as needed:
+
+```js
+import { createSearchEngine } from './lib/search.js'
+
+const engine = createSearchEngine(companies) // normalizes once, builds Fuse index once
+const response = engine.search('Manthan Logistics Pvt Ltd', {
+  state: 'Telangana',
+  status: 'Active',
+})
+```
+
+### Response shape
+
+```js
+{
+  query: 'Manthan Logistics Pvt Ltd',        // trimmed input
+  normalizedQuery: 'manthan logistics private limited',
+  mode: 'directory' | 'name' | 'cin' | 'guidance' | 'invalid',
+  total: 7,
+  results: [
+    {
+      company,                               // the untouched validated record
+      matchType: 'current-exact',            // see tiers below
+      matchedField: 'name',                  // 'name' | 'oldName' | 'companyNumber' | null
+      tier: 1000,                            // relevance tier; higher is better
+      score: 1000,                           // tie-break score within the tier (Fuse adds < 9 for fuzzy)
+      matchIndex: null,                      // CIN substring start, otherwise null
+      highlight: {
+        field: 'name',                       // field to highlight
+        ranges: [{ start: 0, end: 7 }, ...], // [start, end) slices of the ORIGINAL display text
+      },
+    },
+  ],
+  notice: null,                              // or { code, message } for guidance/invalid states
+}
+```
+
+`mode` tells the UI what kind of answer it received: `directory` (empty/punctuation-only query), `name`, `cin`, `guidance` (legal-word-only or single-digit query), or `invalid` (longer than 100 characters). A no-result name search is still `mode: 'name'` with `total: 0` and `notice: null`.
+
+### Name normalization (`src/lib/normalize.js`)
+
+Original strings are never changed. Each name gets a profile with the original text, display tokens (with start/end positions), a canonical string, and a core name:
+
+- Lowercase; `&` becomes `and`; punctuation becomes a space; extra spaces collapse.
+- `Pvt` → `private`, `Ltd` → `limited`, so `Everline Foods Pvt Ltd` equals `Everline Foods Private Limited`.
+- `(India)` and `India` produce the same tokens, so `Tarangini Chemicals (India) Private Limited` equals `Tarangini Chemicals India Private Limited`.
+- The **core** removes a trailing `private limited` or `limited`, then one trailing `india`. Examples: `Manthan Logistics India Private Limited` → `manthan logistics`; `Everline Foods Pvt Ltd` → `everline foods`.
+- Company numbers are uppercased with every non-alphanumeric character removed.
+
+### CIN search
+
+Any trimmed query whose compacted form (letters/numbers only) contains a digit is a CIN query. It never returns name matches and never fuzzy-matches digits.
+
+- Exact: `U16488-TG-1997-PTC-100685`, `u16488 tg 1997 ptc 100685` → `U16488TG1997PTC100685`.
+- Prefix: `U16488` → 1 record.
+- Partial substring: `100685` → 1 record; `PTC100` → 7; `TG1997` → 4; `1997` → 23.
+- A single digit such as `7` returns guidance (`cin-too-short`) instead of hundreds of records.
+- Compacted queries shorter than two characters are never sent to Fuse, and `10068S` (letter S instead of 5) returns zero results rather than a fuzzy guess.
+
+### Name ranking ladder
+
+Higher tiers always outrank lower tiers. Exact matches always beat fuzzy matches.
+
+| Tier | `matchType` | Meaning |
+|---:|---|---|
+| 1000 | `current-exact` | Canonical query equals the full current name |
+| 940 | `previous-exact` | Canonical query equals a previous name |
+| 900 | `current-core-exact` | Core query equals the current core name |
+| 860 | `previous-core-exact` | Core query equals a previous core name |
+| 820 | `current-prefix` | Current canonical name starts with the canonical query |
+| 780 | `previous-prefix` | Previous canonical name starts with the canonical query |
+| 740 | `current-tokens` | Every query word appears as a whole word in the current name |
+| 700 | `previous-tokens` | Every query word appears as a whole word in a previous name |
+| 0–620 | `current-fuzzy` / `previous-fuzzy` | Fuzzy fallback (see below); current names get a +20 tier bonus |
+| 0 | `directory` | Empty/punctuation-only browsing |
+
+Within each strength, a current-name match ranks above a previous-name-only match. Because the brief's order puts exact previous names above core current names, an exact previous-name hit can outrank a partial current-name hit; likewise, an exact core/hit outranks token or fuzzy hits. A single record only keeps its strongest match type.
+
+Tie-breakers, applied only after tier and score, in order:
+
+1. Status: Active → Amalgamated → Under Liquidation → Strike Off
+2. Most recently incorporated first
+3. Current name A–Z
+4. Company number A–Z
+
+For CIN substring matches, an earlier position in the company number wins before the status tie-breaker. Empty searches use a separate directory order: **Active first, then all remaining records, each group alphabetical by current name**, with company number breaking name ties.
+
+### Fuzzy fallback (`src/lib/ranking.js`, `src/lib/search.js`)
+
+Fuse.js runs **only when there are no direct matches**. Its index is built once inside `createSearchEngine` over the canonical current and previous names (current weight 0.65, previous 0.35, threshold 0.4, `ignoreLocation: true`). Fuse supplies candidates only; every candidate is then re-scored by the engine:
+
+- Query words are compared with every word in the candidate name using Damerau–Levenshtein similarity (insert, delete, substitute, or swap adjacent letters = one edit).
+- Every content word must pass the similarity gate: 0.68 normally, 0.80 for words of four letters or fewer.
+- At least one query word must match a **core** word, so a fuzzy hit on `private` or `limited` cannot count as a match on its own.
+- Legal wrapper words (`private`, `limited`, `india`) and trailing one-letter legal typos (`ltdd`, `privat`, `limitd`) are ignored when real name words exist, so a suffix mistake neither hides nor dilutes a good match.
+- Coverage is the average similarity of the matched content words; the tier is `round(coverage × 600)` plus 20 for a current-name match. Fuse's own score contributes less than 9 points and only orders candidates inside the same tier.
+
+This gate is what stops common sector words from producing weak matches. `xyzzy Foods` returns 0 results, `Everlyne Foods` returns only the one record whose previous name is `Everline Foods Pvt Ltd`, and `Bluepeak Foodz` returns only the three Bluepeak Foods records — not all 49 Foods companies.
+
+### Combined filters
+
+`state` and `status` are optional and combine with AND logic. `'all'`, empty strings, `null`, and other non-string values leave that filter inactive; values are trimmed. Filters apply to directory, name, fuzzy, and CIN results alike, and never reorder the remaining results. A filtered response is always the exact subset of the unfiltered response.
+
+### Highlighting
+
+`src/lib/highlight.js` turns matched token positions (or a CIN substring span) into `[start, end)` ranges against the **original** CSV text. The UI can wrap those slices in `<mark>` elements without `dangerouslySetInnerHTML` and without losing parentheses, `Pvt Ltd`, or other original formatting. For example, `Tarangini Chemicals (India) Private Limited` highlights `India` inside the parentheses; `Everline Foods Pvt Ltd` highlights the whole previous name for an exact previous-name query.
 
 ## Tests
 
