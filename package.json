@@ -1,0 +1,32 @@
+{
+  "name": "filesure",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A fast, accessible company register for Indian company records.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "oxlint"
+  },
+  "dependencies": {
+    "@fontsource-variable/fraunces": "^6.0.0",
+    "@fontsource-variable/manrope": "^6.0.0",
+    "fuse.js": "^7.5.0",
+    "lucide-react": "^1.96.0",
+    "papaparse": "^5.7.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^6.4.0",
+    "oxlint": "^1.99.0",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
