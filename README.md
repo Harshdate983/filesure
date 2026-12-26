@@ -84,7 +84,7 @@ Open the local URL printed by Vite (normally `http://localhost:5173`) to use the
 
 ## Deployment
 
-**Live demo:** _Deployment link placeholder — the Vercel production URL will be added here after deployment._
+**Live demo:**https://filesure-lilac.vercel.app/
 
 Planned Vercel settings for this static Vite app:
 
