@@ -1,132 +1,256 @@
-import { Check, ShieldCheck } from 'lucide-react'
-import DataReadiness from './components/foundation/DataReadiness.jsx'
-import RecordPreview from './components/foundation/RecordPreview.jsx'
-import SiteHeader from './components/layout/SiteHeader.jsx'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import CompanyDrawer from './components/details/CompanyDrawer.jsx'
+import Hero from './components/hero/Hero.jsx'
+import SiteFooter from './components/layout/SiteFooter.jsx'
+import ResultsSection from './components/results/ResultsSection.jsx'
+import SearchPanel from './components/search/SearchPanel.jsx'
+import ErrorPanel from './components/states/ErrorPanel.jsx'
+import LoadingPanel from './components/states/LoadingPanel.jsx'
 import { useCompanies } from './hooks/useCompanies.js'
-import { formatNumber } from './lib/format.js'
+import { COMPANY_STATUSES } from './lib/constants.js'
+import {
+  INITIAL_VISIBLE_RESULTS,
+  getNextVisibleCount,
+} from './lib/pagination.js'
+import { createSearchEngine } from './lib/search.js'
 
+const ALL = 'all'
+
+/**
+ * FileSure application shell.
+ *
+ * The CSV hook stays in charge of loading/error/retry. The approved search
+ * engine is built once per successful dataset and reused for every query,
+ * filter change, and Show More click.
+ */
 export default function App() {
-  const { status, companies, warnings, error, retry } = useCompanies()
-  const previewCompanies = companies.slice(0, 3)
+  const { status, companies, error, retry } = useCompanies()
+
+  const [query, setQuery] = useState('')
+  const [stateFilter, setStateFilter] = useState(ALL)
+  const [statusFilter, setStatusFilter] = useState(ALL)
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_RESULTS)
+  const [activeDrawer, setActiveDrawer] = useState(null)
+
+  const searchInputRef = useRef(null)
+
+  const isReady = status === 'success'
+
+  const engine = useMemo(
+    () => (isReady ? createSearchEngine(companies) : null),
+    [isReady, companies],
+  )
+
+  const stateOptions = useMemo(
+    () =>
+      [...new Set(companies.map((company) => company.state))].sort((a, b) =>
+        a.localeCompare(b),
+      ),
+    [companies],
+  )
+
+  const statusOptions = useMemo(() => {
+    if (companies.length === 0) return COMPANY_STATUSES
+    const presentStatuses = new Set(
+      companies.map((company) => company.status),
+    )
+    return COMPANY_STATUSES.filter((item) => presentStatuses.has(item))
+  }, [companies])
+
+  const stats = useMemo(() => {
+    let activeCount = 0
+    let formerNameCount = 0
+
+    for (const company of companies) {
+      if (company.status === 'Active') activeCount += 1
+      if (company.oldName) formerNameCount += 1
+    }
+
+    return {
+      companyCount: companies.length,
+      stateCount: stateOptions.length,
+      activeCount,
+      formerNameCount,
+    }
+  }, [companies, stateOptions.length])
+
+  const response = useMemo(() => {
+    if (!engine) return null
+    return engine.search(query, { state: stateFilter, status: statusFilter })
+  }, [engine, query, stateFilter, statusFilter])
+
+  const activeFilters = useMemo(() => {
+    const filters = []
+
+    if (stateFilter !== ALL) {
+      filters.push({ key: 'state', label: `State: ${stateFilter}` })
+    }
+    if (statusFilter !== ALL) {
+      filters.push({ key: 'status', label: `Status: ${statusFilter}` })
+    }
+
+    return filters
+  }, [stateFilter, statusFilter])
+
+  const resetPaging = useCallback(() => {
+    setVisibleCount(INITIAL_VISIBLE_RESULTS)
+  }, [])
+
+  const handleQueryChange = useCallback(
+    (value) => {
+      setQuery(value)
+      resetPaging()
+    },
+    [resetPaging],
+  )
+
+  const focusSearch = useCallback(() => {
+    searchInputRef.current?.focus()
+  }, [])
+
+  const handleClearQuery = useCallback(() => {
+    setQuery('')
+    resetPaging()
+    focusSearch()
+  }, [focusSearch, resetPaging])
+
+  const handleExample = useCallback(
+    (value) => {
+      setQuery(value)
+      resetPaging()
+      focusSearch()
+    },
+    [focusSearch, resetPaging],
+  )
+
+  const handleStateFilterChange = useCallback(
+    (value) => {
+      setStateFilter(value)
+      resetPaging()
+    },
+    [resetPaging],
+  )
+
+  const handleStatusFilterChange = useCallback(
+    (value) => {
+      setStatusFilter(value)
+      resetPaging()
+    },
+    [resetPaging],
+  )
+
+  const handleClearFilters = useCallback(() => {
+    setStateFilter(ALL)
+    setStatusFilter(ALL)
+    resetPaging()
+  }, [resetPaging])
+
+  const handleRemoveFilter = useCallback(
+    (key) => {
+      if (key === 'state') setStateFilter(ALL)
+      if (key === 'status') setStatusFilter(ALL)
+      resetPaging()
+    },
+    [resetPaging],
+  )
+
+  const handleShowMore = useCallback(() => {
+    setVisibleCount((currentCount) =>
+      response
+        ? getNextVisibleCount(currentCount, response.total)
+        : currentCount,
+    )
+  }, [response])
+
+  const handleViewDetails = useCallback((result, triggerElement) => {
+    setActiveDrawer({ result, trigger: triggerElement })
+  }, [])
+
+  const handleCloseDrawer = useCallback(() => {
+    setActiveDrawer(null)
+  }, [])
+
+  const handleRetry = useCallback(() => {
+    resetPaging()
+    retry()
+  }, [resetPaging, retry])
 
   return (
     <div className="min-h-screen bg-cream-50 text-navy-950">
-      <section className="hero-backdrop relative isolate overflow-hidden text-cream-50">
-        <div
-          className="hero-grid pointer-events-none absolute inset-0 -z-10"
-          aria-hidden="true"
+      <a
+        href="#results"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-full focus:bg-paper focus:px-5 focus:py-3 focus:text-sm focus:font-bold focus:text-navy-950 focus:shadow-xl focus:outline-2 focus:outline-offset-2 focus:outline-forest-600"
+      >
+        Skip to search results
+      </a>
+
+      <Hero
+        status={status}
+        companyCount={stats.companyCount}
+        stateCount={stats.stateCount}
+        activeCount={stats.activeCount}
+        formerNameCount={stats.formerNameCount}
+      >
+        <SearchPanel
+          query={query}
+          onQueryChange={handleQueryChange}
+          onClearQuery={handleClearQuery}
+          stateFilter={stateFilter}
+          onStateFilterChange={handleStateFilterChange}
+          statusFilter={statusFilter}
+          onStatusFilterChange={handleStatusFilterChange}
+          stateOptions={stateOptions}
+          statusOptions={statusOptions}
+          onExample={handleExample}
+          disabled={!isReady}
+          inputRef={searchInputRef}
         />
-        <div
-          className="pointer-events-none absolute -right-32 top-20 -z-10 size-[30rem] rounded-full bg-forest-500/20 blur-3xl"
-          aria-hidden="true"
-        />
-        <div
-          className="pointer-events-none absolute -bottom-44 -left-24 -z-10 size-[26rem] rounded-full bg-navy-700/40 blur-3xl"
-          aria-hidden="true"
-        />
+      </Hero>
 
-        <div className="mx-auto flex min-h-svh max-w-7xl flex-col px-5 sm:px-8 lg:px-10">
-          <SiteHeader />
-
-          <div className="grid flex-1 content-center items-center gap-12 pb-16 pt-10 sm:pb-20 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] lg:gap-16 lg:pb-24 lg:pt-12 xl:gap-24">
-            <div className="max-w-2xl">
-              <p className="inline-flex items-center gap-2 rounded-full border border-sage-300/20 bg-sage-300/[0.08] px-3.5 py-1.5 text-[0.66rem] font-bold uppercase tracking-[0.22em] text-sage-200">
-                <ShieldCheck className="size-3.5" aria-hidden="true" />
-                India company register
-              </p>
-
-              <h1 className="mt-7 font-display text-[2.9rem] font-semibold leading-[0.98] tracking-[-0.035em] text-cream-50 sm:text-6xl lg:text-7xl xl:text-[5.2rem]">
-                A clearer view of{' '}
-                <span className="block italic text-sage-300 sm:inline">
-                  every company.
-                </span>
-              </h1>
-
-              <p className="mt-6 max-w-xl text-base leading-7 text-cream-100/75 sm:text-lg sm:leading-8">
-                FileSure brings current names, former names, and company
-                numbers together in one calm, fast register — starting with a
-                data layer you can trust.
-              </p>
-
-              <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-3 text-sm text-cream-100/80">
-                <li className="flex items-center gap-2.5">
-                  <span className="flex size-5 items-center justify-center rounded-full bg-sage-300/10 text-sage-300 ring-1 ring-inset ring-sage-300/20">
-                    <Check className="size-3" strokeWidth={2.6} aria-hidden="true" />
-                  </span>
-                  Every row validated on load
-                </li>
-                <li className="flex items-center gap-2.5">
-                  <span className="flex size-5 items-center justify-center rounded-full bg-sage-300/10 text-sage-300 ring-1 ring-inset ring-sage-300/20">
-                    <Check className="size-3" strokeWidth={2.6} aria-hidden="true" />
-                  </span>
-                  Actual CSV records only
-                </li>
-              </ul>
-            </div>
-
-            <div className="w-full lg:justify-self-end">
-              <DataReadiness
-                status={status}
-                companies={companies}
-                warnings={warnings}
-                error={error}
-                onRetry={retry}
-              />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {status === 'success' && (
+      <main
+        id="results"
+        tabIndex={-1}
+        className="results-backdrop relative outline-none"
+      >
         <section
-          aria-labelledby="preview-heading"
-          className="mx-auto max-w-7xl px-5 py-16 sm:px-8 sm:py-20 lg:px-10"
+          aria-labelledby="results-heading"
+          className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14 lg:px-10"
         >
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-            <div className="max-w-2xl">
-              <p className="text-[0.66rem] font-bold uppercase tracking-[0.22em] text-forest-700">
-                Data layer preview
-              </p>
-              <h2
-                id="preview-heading"
-                className="mt-3 font-display text-3xl font-semibold leading-tight tracking-[-0.03em] text-navy-950 sm:text-[2.5rem]"
-              >
-                Straight from the source file.
-              </h2>
-            </div>
-            <p className="max-w-md text-sm leading-6 text-ink-muted">
-              The first three companies in{' '}
-              <code className="rounded-md bg-cream-100 px-1.5 py-0.5 font-mono text-[0.78rem] text-ink">
-                companies.csv
-              </code>
-              , shown with real formatting for status, dates, and Indian rupee
-              amounts.
-            </p>
-          </div>
+          {status === 'loading' && <LoadingPanel />}
 
-          <div className="mt-9">
-            <RecordPreview companies={previewCompanies} />
-          </div>
+          {status === 'error' && (
+            <ErrorPanel error={error} onRetry={handleRetry} />
+          )}
 
-          <p className="mt-4 text-xs leading-5 text-ink-muted">
-            Showing {previewCompanies.length} of{' '}
-            {formatNumber(companies.length)} records. The searchable directory,
-            filters, and details drawer arrive in the next phases.
-          </p>
+          {isReady && response && (
+            <ResultsSection
+              response={response}
+              query={query}
+              activeFilters={activeFilters}
+              visibleCount={visibleCount}
+              onShowMore={handleShowMore}
+              onClearFilters={handleClearFilters}
+              onRemoveFilter={handleRemoveFilter}
+              onClearSearch={handleClearQuery}
+              onExample={handleExample}
+              onViewDetails={handleViewDetails}
+            />
+          )}
         </section>
-      )}
+      </main>
 
-      <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-5 py-6 text-xs leading-5 text-ink-muted sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:px-10">
-          <p>
-            FileSure · Company information is shown only as supplied in
-            companies.csv.
-          </p>
-          <p className="font-semibold text-ink/70">
-            Phase 1 · Data foundation
-          </p>
-        </div>
-      </footer>
+      <SiteFooter
+        companyCount={isReady ? stats.companyCount : null}
+        stateCount={isReady ? stats.stateCount : null}
+      />
+
+      {activeDrawer && (
+        <CompanyDrawer
+          result={activeDrawer.result}
+          onClose={handleCloseDrawer}
+          returnFocusTo={activeDrawer.trigger}
+        />
+      )}
     </div>
   )
 }

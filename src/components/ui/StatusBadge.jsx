@@ -26,12 +26,12 @@ const FALLBACK_STYLE = {
  * A status pill that always includes its text label, so colour is never the
  * only way to understand a company's status.
  */
-export default function StatusBadge({ status }) {
+export default function StatusBadge({ status, className = '' }) {
   const style = STATUS_STYLES[status] ?? FALLBACK_STYLE
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[0.7rem] font-bold leading-none ring-1 ring-inset ${style.badge}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[0.7rem] font-bold leading-none ring-1 ring-inset ${style.badge} ${className}`}
     >
       <span
         className={`size-1.5 shrink-0 rounded-full ${style.dot}`}
