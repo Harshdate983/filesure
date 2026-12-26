@@ -2,8 +2,9 @@
 
 FileSure is a frontend-only company register for **600 fictional Indian companies**. It is built with React, Vite, Tailwind CSS, PapaParse, Fuse.js, Lucide React, and Vitest.
 
-> **Current status: Phase 3 — Premium UI (approved).** The data foundation, search engine, and full interface are implemented: CSS-only hero orb, live search, state/status filters, highlighted result cards, Active-first directory with **Show more**, guidance/no-results states, and an accessible details drawer.
+> Current status: Deployed — live on Vercel.
 
+The data foundation, search engine, and full interface are implemented: CSS-only hero orb, live search, state/status filters, highlighted result cards, Active-first directory with Show more, guidance/no-results states, and an accessible details drawer.
 ## Project overview
 
 FileSure is a fast, accessible company register for exploring **600 fictional Indian companies**. Users can search by current name, former name, or Company Identification Number (CIN), combine state and status filters, scan highlighted result cards, and open a focused details drawer with the complete CSV record.
